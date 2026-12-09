@@ -1,4 +1,4 @@
-# Motor Antifraude: Regras Duras vs Modelos de Machine Learning
+# Motor Antifraude: Métodos para Definir Bons Limiares para Regras Duras
 
 ![Python](https://img.shields.io/badge/Python-3.12-3776AB?style=flat&logo=python&logoColor=white)
 ![DuckDB](https://img.shields.io/badge/DuckDB-2.x-FFF000?style=flat&logo=duckdb&logoColor=black)
@@ -6,13 +6,22 @@
 ![uv](https://img.shields.io/badge/uv-Package%20Manager-DE5FE9?style=flat)
 ![Status](https://img.shields.io/badge/Status-Fase%201%20Conclu%C3%ADda-059669?style=flat)
 
-Simulação prática de um **sistema antifraude transacional**, comparando de forma justa e mensurável três arquiteturas de decisão:
+Simulação prática de um **motor antifraude baseado em regras duras**, investigando de forma quantitativa e reproduzível **diferentes métodos para definir, calibrar e combinar bons limiares (thresholds)** de decisão.
 
-1. **Motor de Regras Duras** (heurísticas clássicas de negócio: velocidade, geografia, canal, MCC e pressão sobre o limite);
-2. **Modelos de Machine Learning** (árvores de decisão / gradient boosting com features comportamentais temporais);
-3. **Arquitetura Híbrida** (regras de bloqueio imediato combinadas com score probabilístico de ML).
+Em operações reais de risco e prevenção a fraudes, regras duras continuam sendo indispensáveis por serem rápidas, determinísticas, explicáveis e fáceis de auditar. O grande gargalo raramente é a regra em si, mas **como escolher seus pontos de corte**: definir limiares "no olhômetro" costuma gerar excesso de fricção em clientes legítimos (falsos positivos) ou deixar passar fraudes óbvias (baixa captura).
 
-O foco do projeto não é apenas otimizar métricas acadêmicas isoladas, mas simular o **trade-off real de um emissor/adquirente**: captura de fraude (*Recall @ FPR fixo*), taxa de fricção/bloqueio em clientes legítimos e **impacto financeiro líquido** (*chargeback evitado vs custo de falso positivo*).
+---
+
+## Métodos de Calibração de Limiares Investigados
+
+Este projeto implementa e compara sistematicamente seis abordagens complementares sobre a mesma janela temporal:
+
+1. **Baseline Heurístico / Percentis de Negócio:** cortes fixos e percentis históricos (`P95`, `P99`, `P99.5`) por segmento (canal, faixa de valor, perfil do cartão).
+2. **Otimização sob Orçamento de Fricção (*Recall @ FPR fixo* / *Alert Rate fixo*):** maximizar a captura de fraude respeitando um teto rígido de bloqueio ou desafio 2FA em transações legítimas.
+3. **Otimização Baseada em Custo Financeiro (*Expected Value / Profit-Driven*):** balancear o custo do *chargeback* evitado contra o custo do falso positivo (perda de margem, atrito e abandono de compra) para maximizar o resultado líquido.
+4. **Extração Estatística de Cortes (Árvores Rasas / *Rule Induction*):** usar árvores de decisão rasas (profundidade 1–3) e ganho de informação apenas como ferramenta de mineração de pontos de corte interpretáveis para convertê-los em regras explícitas.
+5. **Calibração Conjunta & Fronteira de Pareto (Gestão de *Overlap*):** otimizar múltiplas regras combinadas em `OR`, medindo o ganho marginal de cada regra (eliminação de redundâncias) e o trade-off global entre fraude evitada e fricção.
+6. **Teste de Estabilidade Temporal (*Out-of-Time*):** avaliar se os limiares calibrados mantêm taxa de falso positivo e captura estáveis mês a mês no período futuro (`2019`).
 
 ---
 
@@ -21,7 +30,7 @@ O foco do projeto não é apenas otimizar métricas acadêmicas isoladas, mas si
 O projeto utiliza a base sintética transacional da **IBM** (*Credit Card Transactions*), publicada por Erik Altman no Kaggle:
 - **Fonte:** [ealtman2019/credit-card-transactions](https://www.kaggle.com/datasets/ealtman2019/credit-card-transactions)
 
-Ela foi escolhida por conter **atributos semânticos legíveis** (canal, MCC, cidade/estado, valor, erros de autorização, perfil de cartão e portador) e histórico contínuo por usuário/cartão — permitindo construir regras duras realistas, ao contrário de bases anonimizadas por PCA.
+Ela foi escolhida por conter **atributos semânticos legíveis** (canal, MCC, cidade/estado, valor, erros de autorização, limite do cartão e dados do portador) e histórico contínuo por usuário/cartão — permitindo construir e calibrar regras duras realistas, ao contrário de bases anonimizadas por PCA.
 
 | Arquivo bruto (`data/raw/`) | Tabela processada (`data/processed/`) | Volume | Descrição |
 | :--- | :--- | ---: | :--- |
@@ -48,11 +57,11 @@ Na exploração completa dos **24,38 milhões de registros** (100% de cobertura 
 
 ## Estratégia Temporal (Split Out-of-Time)
 
-Para evitar *data leakage* (os mesmos 2.000 clientes geram sequências ao longo de décadas) e alinhar a análise com o perfil mais recente dos dados, o projeto adota a janela **2015–2019** (**8.579.208 transações** | **11.693 fraudes** | **0,1363%**):
+Para evitar *data leakage* (os mesmos 2.000 clientes geram sequências ao longo de décadas) e validar a estabilidade dos pontos de corte em janela recente, o projeto adota o recorte **2015–2019** (**8.579.208 transações** | **11.693 fraudes** | **0,1363%**):
 
-- **Treino / Calibração de Regras:** `2015–2017`
-- **Validação Temporal (ajuste de limiares e controle de falsos positivos):** `2018`
-- **Teste Cego (*Out-of-Time* — Regras vs ML vs Híbrido):** `2019` (`1.723.938` transações | `2.087` fraudes)
+- **Descoberta / Calibração de Limiares:** `2015–2017`
+- **Validação & Otimização Conjunta de Fricção:** `2018`
+- **Teste Cego (*Out-of-Time* — Estabilidade dos Limiares):** `2019` (`1.723.938` transações | `2.087` fraudes)
 
 > O ano de **2020** foi excluído intencionalmente da janela de avaliação por ser parcial (`jan–fev`, `336.500` transações) e possuir **0 fraudes rotuladas**.
 
@@ -104,6 +113,6 @@ motor-antifraude/
 ## Roadmap do Projeto
 
 - [x] **Fase 1:** Ingestão em Parquet (DuckDB) & Relatório HTML Interativo de EDA
-- [ ] **Fase 2:** Definição de métricas de negócio e construção do Motor de Regras Duras
-- [ ] **Fase 3:** Feature Engineering temporal (*point-in-time*) e modelos de ML (LightGBM / XGBoost)
-- [ ] **Fase 4:** Comparativo *Out-of-Time* (Regras vs ML vs Híbrido) e simulador de impacto financeiro
+- [ ] **Fase 2:** Engenharia de variáveis de regra (*Point-in-Time*: velocidade, desvio de ticket, geografia, histórico de erros) & Framework de métricas (FPR, Recall, Impacto Financeiro)
+- [ ] **Fase 3:** Estudo comparativo de métodos de limiarização (Percentis, *Recall @ FPR*, Custo Financeiro, Árvores Rasas)
+- [ ] **Fase 4:** Otimização conjunta do motor (Fronteira de Pareto / *Overlap*) & Avaliação de estabilidade *Out-of-Time* (`2019`)
